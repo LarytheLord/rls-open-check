@@ -7,7 +7,7 @@ Keep a Changelog, and the project uses Semantic Versioning.
 
 ### Changed
 
-- R12 is now always low severity. In a hand-read sample of 52 findings none of 5 R12 findings was real, and in a second sample of 12 R12 findings 3 were real (3 of the 16 decided findings in both samples, about 19 percent): most anonymous inserts were public forms or event logs. The message still notes when INSERT was revoked from anon. See docs/VALIDATION.md.
+- R12 gets a second signal. It stays low by default, and is medium when a permissive SELECT or ALL policy for anon or public also covers the same table and INSERT is not revoked from anon. Reason: a flat low can hide an open insert on a table that visitors can read, and the two samples in docs/VALIDATION.md were too small to rule that case out (3 real of 16 decided). This is a judgement and has not been re-sampled. R12 is still low by default: in a hand-read sample of 52 findings none of 5 R12 findings was real, and in a second sample of 12 R12 findings 3 were real (3 of the 16 decided findings in both samples, about 19 percent), because most anonymous inserts were public forms or event logs. The message still notes when INSERT was revoked from anon. See docs/VALIDATION.md.
 
 ### Added
 

@@ -539,7 +539,54 @@ describe("R12 more cases", () => {
     ]);
     expect(only(r.findings, "R12")).toEqual([]);
   });
-  it("is always low; says so when anon INSERT was revoked, and not after a re-grant", async () => {
+  it("is low by default and medium when anon or public can also read the table", async () => {
+    const ins = `create policy "i" on public.t for insert to anon with check (body is not null);`;
+    const lowOnly = await run1(T("body text", ins));
+    expect(only(lowOnly.findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+    expect(only(lowOnly.findings, "R12")[0].message).not.toContain("can also be read");
+    for (const read of [
+      `create policy "r" on public.t for select to anon using (body is not null);`,
+      `create policy "r" on public.t for select using (body is not null);`,
+      `create policy "r" on public.t for all to public using (body is not null) with check (body is not null);`,
+    ]) {
+      const r = await run1(T("body text", ins + read));
+      expect([read, only(r.findings, "R12").map((f) => f.severity)]).toEqual([read, ["medium"]]);
+      expect(only(r.findings, "R12")[0].message).toContain("can also be read");
+    }
+  });
+  it("stays low when only logged-in users can read the table, or the read policy is restrictive", async () => {
+    const ins = `create policy "i" on public.t for insert to anon with check (body is not null);`;
+    const auth = await run1(T("body text, user_id uuid", ins + `create policy "r" on public.t for select to authenticated using (auth.uid() = user_id);`));
+    expect(only(auth.findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+    const restrictive = await run1(T("body text", ins + `create policy "r" on public.t as restrictive for select to anon using (body is not null);`));
+    expect(only(restrictive.findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+  });
+  it("counts a read policy only when it shows anon rows: USING (true) yes; the caller's own rows or false no", async () => {
+    const ins = `create policy "i" on public.t for insert to anon with check (body is not null);`;
+    const sev = async (read: string) => only((await run1(T("body text, user_id uuid", ins + read))).findings, "R12").map((f) => f.severity);
+    expect(await sev(`create policy "r" on public.t for select to anon using (true);`)).toEqual(["medium"]);
+    expect(await sev(`create policy "r" on public.t for select using (auth.uid() = user_id);`)).toEqual(["low"]);
+    expect(await sev(`create policy "r" on public.t for select to anon using (false);`)).toEqual(["low"]);
+    expect(await sev(`create policy "r" on public.t for select to anon using (exists (select 1 from public.t x where x.id = t.id));`)).toEqual(["low"]);
+  });
+  it("ignores read policies on another table and read policies for authenticated only", async () => {
+    const ins = `create policy "i" on public.t for insert to anon with check (body is not null);`;
+    const other = `create table public.u (id int, body text); alter table public.u enable row level security; create policy "r" on public.u for select to anon using (true);`;
+    expect(only((await run1(T("body text", ins) + other)).findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+    const auth = `create policy "r" on public.t for select to authenticated using (true);`;
+    expect(only((await run1(T("body text", ins + auth))).findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+  });
+  it("stays low when INSERT is revoked from anon, also for a policy that covers other roles", async () => {
+    const sql = T("body text", `create policy "i" on public.t for insert with check (body is not null); create policy "r" on public.t for select to anon using (body is not null); revoke insert on public.t from anon;`);
+    expect(only((await run1(sql)).findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+  });
+  it("stays low when anon INSERT is revoked, even if anon can read the table", async () => {
+    const sql = T("body text", `create policy "i" on public.t for insert to anon with check (body is not null); create policy "r" on public.t for select to anon using (body is not null); revoke insert on public.t from anon;`);
+    const r = await run1(sql);
+    expect(only(r.findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+    expect(only(r.findings, "R12")[0].message).toContain("INSERT was revoked");
+  });
+  it("is low when anon INSERT is revoked and says so, and not after a re-grant", async () => {
     const pol = `create policy "p" on public.t for insert to anon with check (body is not null);`;
     const revoked = await run1(T("body text", pol) + ` revoke insert on public.t from anon;`);
     expect(only(revoked.findings, "R12").map((f) => f.severity)).toEqual(["low"]);

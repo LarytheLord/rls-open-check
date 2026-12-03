@@ -765,6 +765,15 @@ class Analyzer {
     // R10, R11 and R12 look for policies that pass a check without tying a row to its owner.
     // They skip what R2 and R3 already report (conditions that are exactly true).
     const userFns = new Set([...this.functions.values()].map((f) => f.name.toLowerCase()));
+    // R12 second signal: tables that anon or public can also read. A form or log table is usually write-only,
+    // so an open INSERT on a table that visitors can also read is more likely to put content in front of others.
+    const anonReadable = new Set<string>();
+    for (const p of this.policies.values()) {
+      // Count a read policy only when its USING never looks at the caller (or is true) and is not false.
+      // A policy such as USING (auth.uid() = user_id) has no TO clause but still shows anon nothing.
+      const isFalse = !!p.qual?.A_Const?.boolval && p.qual.A_Const.boolval.boolval !== true; // the parser leaves boolval out for false
+      if (p.permissive && ["select", "all"].includes(p.cmd) && isAnonLike(p.roles) && p.qual && !isFalse && (isTrueConst(p.qual) || ignoresCaller(p.qual, userFns))) anonReadable.add(p.table);
+    }
     for (const p of this.policies.values()) {
       const t = this.tables.get(p.table);
       if (t && !t.rls) continue;
@@ -813,13 +822,16 @@ class Analyzer {
       // The revoked note is only added when the policy is anon-only: a no-TO or TO public policy also covers other roles.
       const anonOnly = p.roles.includes("anon") && !p.roles.includes("public") && !p.roles.includes("authenticated");
       if (p.cmd === "insert" && isAnonLike(p.roles) && p.withCheck && !isTrueConst(p.withCheck) && ignoresCaller(p.withCheck, userFns)) {
+        const insertRevoked = !!t?.anonInsertRevoked && anonOnly;
+        // Any revoke of INSERT from anon keeps the severity low, even for a policy that also covers other roles.
+        const readable = anonReadable.has(p.table) && !t?.anonInsertRevoked;
         out.push({
           rule: "R12",
-          severity: "low",
+          severity: readable ? "medium" : "low",
           object,
           file: p.loc.file,
           line: p.loc.line,
-          message: `Policy "${p.name}" on ${p.table} lets ${p.roles.includes("anon") ? "anon" : "public"} insert rows, and its WITH CHECK never reads auth.uid(), auth.jwt() or auth.email(), so anyone can insert rows.${t?.anonInsertRevoked && anonOnly ? " INSERT was revoked from anon in the scanned SQL, so the API may refuse it anyway." : ""}`,
+          message: `Policy "${p.name}" on ${p.table} lets ${p.roles.includes("anon") ? "anon" : "public"} insert rows, and its WITH CHECK never reads auth.uid(), auth.jwt() or auth.email(), so anyone can insert rows.${readable ? " The table can also be read by anon or public, so inserted rows may be shown to other visitors." : ""}${insertRevoked ? " INSERT was revoked from anon in the scanned SQL, so the API may refuse it anyway." : ""}`,
           fix: `If this is not a public form, use TO authenticated and WITH CHECK ((select auth.uid()) = user_id). If it is, keep the check strict and add -- rls-open-check-ignore R12 above it.`,
         });
       }
