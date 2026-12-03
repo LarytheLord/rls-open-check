@@ -205,3 +205,7 @@ git clone --depth 1 https://github.com/supabase/supabase.git
 cd rls-open-check && npm ci && npm run build
 node dist/bin.js ../supabase/examples/database/employees/supabase/migrations
 ```
+
+## R12 second signal, 3 Dec 2026
+
+The two R12 samples above are thin (3 real of 16 decided), so a flat low severity could bury a real case. R12 now stays low by default and is medium when anon or public can also read the same table and INSERT is not revoked from anon. This is reasoning, not a measurement: forms and log tables are usually write-only, so an open insert on a readable table is more likely to be a problem. It has not been checked against the 120 repos, and no sample was read for it. The next step is to re-run the corpus and read the R12 findings that became medium.
