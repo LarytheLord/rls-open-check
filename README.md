@@ -288,8 +288,11 @@ Details:
   a `WITH CHECK` that does not call `auth.uid()`, `auth.jwt()` or `auth.email()`.
   `auth.role()` does not count, because it names the caller's role, not the
   caller (`WITH CHECK (auth.role() = 'anon')` or `'public'` is reported; `auth.role() = 'authenticated'` is not R12, and R11 reports the bare form when the policy covers logged-in users; with extra conditions such as `AND length(body) < 500` neither rule fires). It does not report when it cannot see the whole check: a subquery, a
-  `current_setting(...)` read, a function in another schema, or a function that
-  is created in the scanned SQL. A check of `true` is R2. `INSERT` policies for
+  `current_setting(...)` read, `current_user`, `session_user` or `user`, a
+  function in another schema, or any function that is not on a short list of
+  pure builtins (such as `now`, `lower`, `length`). That includes functions created in the scanned
+  SQL, functions defined in a folder you did not scan, and functions dropped by
+  a later migration. A check of `true` is R2. `INSERT` policies for
   `authenticated` and `FOR ALL` policies are not looked at by R12, so
   `FOR ALL TO anon WITH CHECK (body IS NOT NULL)` is a known gap. A function
   with the same bare name as one defined in the scanned SQL counts as opaque,

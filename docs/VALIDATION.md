@@ -209,3 +209,24 @@ node dist/bin.js ../supabase/examples/database/employees/supabase/migrations
 ## R12 second signal, 3 Dec 2026
 
 The two R12 samples above are thin (3 real of 16 decided), so a flat low severity could bury a real case. R12 now stays low by default and is medium when anon or public can also read the same table and INSERT is not revoked from anon. This is reasoning, not a measurement: forms and log tables are usually write-only, so an open insert on a readable table is more likely to be a problem. It has not been checked against the 120 repos, and no sample was read for it. The next step is to re-run the corpus and read the R12 findings that became medium.
+
+## R12 medium re-run, 5 Dec 2026
+
+Re-scanned the same 120 repos with R12 medium on current main (116 scanned, 4 clone errors). R12 gave 27 medium findings in 25 distinct policies in 8 repos. I read each policy and the read policies on the same table by hand (one reader, not blind, and no second reader).
+
+| Verdict | Policies | What they were |
+|---|---|---|
+| Real | 5 | Anyone can insert, and anyone can read, in a storage bucket or table: a public avatars bucket, a blog bucket whose policy is named for the service role, a satellite image cache bucket, an open historical-files bucket, and an anon reader state table whose UPDATE policy is `USING (true)` |
+| Deliberate public form | 5 | Narrow anonymous intake: an analytics insert limited to `user_id IS NULL`, a pilot intake bucket that anon cannot read, and constrained inserts into tables where anon reads only a public subset |
+| False positive | 15 | 8 compared a column to `current_user`, which is the database role (`authenticated` or `anon` in Supabase), not the app user, so the check never matches; 7 called a function the scan could not resolve (defined elsewhere or dropped by a later migration) |
+
+So medium was right 5 times in 25 (20 percent), no better than the flat low rate above (3 of 16, about 19 percent). The second signal did not help while the false positives stayed in.
+
+Fix (branch `fix/r12-opaque-callers`): a check now counts as caller-aware when it uses `current_user`, `session_user` or `user`, or calls any unqualified function that is not on a short list of pure builtins. After the fix the same 120 repos gave 10 medium findings. All 10 were medium before, none are new, and they are exactly the 5 real and 5 deliberate-form policies above. Two low findings also disappeared, both function-based checks in one repo.
+
+What this does not show:
+- I chose the fix after reading these same 25 findings, so this is a re-measurement, not an independent test. Real precision on new repos is unknown.
+- 5 real of 10 is a hand-read of a small set by one person. Treat it as about half, not as a rate.
+- It still cannot tell a deliberate public form from a mistake, which is why the message points to an ignore comment.
+- Recall is not measured: policies that a better check would have flagged are not counted here.
+

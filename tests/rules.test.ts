@@ -532,6 +532,30 @@ describe("R12 more cases", () => {
       expect([c, only(r.findings, "R12").length]).toEqual([c, 0]);
     }
   });
+  it("skips a check that calls a function it cannot see into: unknown, defined elsewhere, or dropped", async () => {
+    for (const c of ["get_current_user_role() = 'admin'", "is_super_admin()", "user_has_business_access(body)"]) {
+      const r = await run1(T("body text", `create policy "p" on public.t for insert to anon with check (${c});`));
+      expect([c, only(r.findings, "R12").length]).toEqual([c, 0]);
+    }
+    const dropped = await analyzeSources([
+      { file: "a.sql", sql: `create function public.who() returns text language sql as $$ select 'a' $$;` + T("body text", `create policy "p" on public.t for insert to anon with check (public.who() = 'a' or who() = 'a');`) },
+      { file: "b.sql", sql: `drop function public.who();` },
+    ]);
+    expect(only(dropped.findings, "R12")).toEqual([]);
+  });
+  it("skips a check on current_user, session_user or user, and does not let them make a table count as readable", async () => {
+    for (const c of ["body = current_user", "body = session_user", "body = user"]) {
+      const r = await run1(T("body text", `create policy "p" on public.t for insert to anon with check (${c});`));
+      expect([c, only(r.findings, "R12").length]).toEqual([c, 0]);
+    }
+    const ins = `create policy "i" on public.t for insert to anon with check (body is not null);`;
+    const r = await run1(T("body text", ins + `create policy "r" on public.t for select using (body = current_user);`));
+    expect(only(r.findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+  });
+  it("still treats a plain builtin as blind to the caller", async () => {
+    const r = await run1(T("body text", `create policy "p" on public.t for insert to anon with check (length(body) < 500);`));
+    expect(only(r.findings, "R12")).toHaveLength(1);
+  });
   it("follows ALTER POLICY changing the role to authenticated", async () => {
     const r = await analyzeSources([
       { file: "a.sql", sql: T("body text", `create policy "p" on public.t for insert to anon with check (body is not null);`) },
