@@ -244,7 +244,9 @@ function walk(node: unknown, fn: (n: Node) => void) {
 const PURE_BUILTINS = new Set([
   "now", "lower", "upper", "length", "char_length", "btrim", "trim", "ltrim", "rtrim", "abs", "random", "cardinality",
   "array_length", "to_char", "date_trunc", "gen_random_uuid", "uuid_generate_v4", "jsonb_typeof", "jsonb_array_length",
-  "substr", "substring", "position", "regexp_replace", "nullif", "greatest", "least",
+  "substr", "substring", "position", "regexp_replace", "nullif", "greatest", "least", "octet_length", "replace", "left",
+  "right", "concat", "md5", "initcap", "split_part", "starts_with", "date_part", "clock_timestamp", "json_typeof",
+  "json_array_length", "bit_length", "reverse", "repeat", "lpad", "rpad", "translate", "ceil", "floor", "round",
 ]);
 
 function ignoresCaller(expr: Node | undefined): boolean {
@@ -270,8 +272,8 @@ function ignoresCaller(expr: Node | undefined): boolean {
       else if (p.length > 1 && p[0] !== "pg_catalog") sees = true;
       else if (p.length === 1 && !PURE_BUILTINS.has(p[0])) sees = true;
     }
-    // current_user, session_user and user are the database role, which a policy can use to name the caller.
-    if (n.SQLValueFunction && /USER/.test(String(n.SQLValueFunction.op))) sees = true;
+    // current_user, current_role, session_user and user are the database role, which a policy can use to name the caller.
+    if (n.SQLValueFunction && /(USER|ROLE)/.test(String(n.SQLValueFunction.op))) sees = true;
   });
   return !sees;
 }

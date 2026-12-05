@@ -222,7 +222,7 @@ Re-scanned the same 120 repos with R12 medium on current main (116 scanned, 4 cl
 
 So medium was right 5 times in 25 (20 percent), no better than the flat low rate above (3 of 16, about 19 percent). The second signal did not help while the false positives stayed in.
 
-Fix (branch `fix/r12-opaque-callers`): a check now counts as caller-aware when it uses `current_user`, `session_user` or `user`, or calls any unqualified function that is not on a short list of pure builtins. After the fix the same 120 repos gave 10 medium findings. All 10 were medium before, none are new, and they are exactly the 5 real and 5 deliberate-form policies above. Two low findings also disappeared, both function-based checks in one repo.
+Fix (branch `fix/r12-opaque-callers`): a check now counts as caller-aware when it uses `current_user`, `current_role`, `session_user` or `user`, or calls any unqualified function that is not on a short list of pure builtins. After the fix the same 120 repos gave 10 distinct medium policies (the tool's own summary says 12 findings because two policies are reported twice when a folder is scanned twice). All 10 were medium before, none are new, and they are exactly the 5 real and 5 deliberate-form policies above. Two low findings also disappeared, both function-based checks in one repo.
 
 What this does not show:
 - I chose the fix after reading these same 25 findings, so this is a re-measurement, not an independent test. Real precision on new repos is unknown.

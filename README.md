@@ -288,16 +288,14 @@ Details:
   a `WITH CHECK` that does not call `auth.uid()`, `auth.jwt()` or `auth.email()`.
   `auth.role()` does not count, because it names the caller's role, not the
   caller (`WITH CHECK (auth.role() = 'anon')` or `'public'` is reported; `auth.role() = 'authenticated'` is not R12, and R11 reports the bare form when the policy covers logged-in users; with extra conditions such as `AND length(body) < 500` neither rule fires). It does not report when it cannot see the whole check: a subquery, a
-  `current_setting(...)` read, `current_user`, `session_user` or `user`, a
+  `current_setting(...)` read, `current_user`, `current_role`, `session_user` or `user`, a
   function in another schema, or any function that is not on a short list of
   pure builtins (such as `now`, `lower`, `length`). That includes functions created in the scanned
   SQL, functions defined in a folder you did not scan, and functions dropped by
   a later migration. A check of `true` is R2. `INSERT` policies for
   `authenticated` and `FOR ALL` policies are not looked at by R12, so
-  `FOR ALL TO anon WITH CHECK (body IS NOT NULL)` is a known gap. A function
-  with the same bare name as one defined in the scanned SQL counts as opaque,
-  even if the call means a built-in. The severity is low by default, because most anonymous inserts in a hand-read sample were intended
-  (see [docs/VALIDATION.md](docs/VALIDATION.md)). It is medium when a permissive `SELECT` or `ALL` policy for `anon` or `public` also covers the same table and `INSERT` is not revoked from `anon`: a form or log table is usually write-only, so an open insert on a table visitors can read is more likely to put content in front of others. A read policy counts only when its `USING` is `true` or never reads the caller (so `USING (auth.uid() = user_id)` does not count, and `USING (false)` does not). Known gaps: a `REVOKE SELECT` from `anon` is not looked at, so a table whose reads are revoked can still be reported as medium; only the literal `false` is treated as no rows, so `USING (null)` or `USING (1 = 0)` still count as readable; and a `FOR ALL` policy with only a `WITH CHECK` is not counted as a read policy. This second signal is a judgement that has not been re-sampled yet. The message adds a note only for a policy `TO anon` (not
+  `FOR ALL TO anon WITH CHECK (body IS NOT NULL)` is a known gap. The severity is low by default, because most anonymous inserts in a hand-read sample were intended
+  (see [docs/VALIDATION.md](docs/VALIDATION.md)). It is medium when a permissive `SELECT` or `ALL` policy for `anon` or `public` also covers the same table and `INSERT` is not revoked from `anon`: a form or log table is usually write-only, so an open insert on a table visitors can read is more likely to put content in front of others. A read policy counts only when its `USING` is `true` or never reads the caller (so `USING (auth.uid() = user_id)` does not count, and `USING (false)` does not). Known gaps: a `REVOKE SELECT` from `anon` is not looked at, so a table whose reads are revoked can still be reported as medium; only the literal `false` is treated as no rows, so `USING (null)` or `USING (1 = 0)` still count as readable; and a `FOR ALL` policy with only a `WITH CHECK` is not counted as a read policy. This second signal was re-sampled on 5 Dec 2026: about half of the 10 medium findings that remain were real (see [docs/VALIDATION.md](docs/VALIDATION.md)), from a small hand read. The message adds a note only for a policy `TO anon` (not
   one with no `TO` clause or `TO public`, which also covers other roles) when
   the scanned SQL revokes table-level `INSERT` or `ALL` from `anon` by name,
   including `ON ALL TABLES IN SCHEMA` for tables that already exist at that
