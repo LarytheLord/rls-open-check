@@ -5,9 +5,13 @@ Keep a Changelog, and the project uses Semantic Versioning.
 
 ## [0.2.0] - unreleased
 
+### Fixed
+
+- R12 treated `current_user`, `current_role`, `session_user` and `user`, and any unqualified function it could not see (defined in another folder, dropped by a later migration, or from an extension), as blind to the caller. In a re-run of the 120-repo corpus this made 15 of 25 medium findings false positives (8 compared a column to `current_user`, 7 called a function the scan could not resolve). Those checks are now skipped. The same re-run gave 10 distinct medium policies, all of which were also medium before; a hand read put 5 of them as real, 5 as deliberate public forms. See docs/VALIDATION.md.
+
 ### Changed
 
-- R12 gets a second signal. It stays low by default, and is medium when a permissive SELECT or ALL policy for anon or public also covers the same table and INSERT is not revoked from anon. Reason: a flat low can hide an open insert on a table that visitors can read, and the two samples in docs/VALIDATION.md were too small to rule that case out (3 real of 16 decided). This is a judgement and has not been re-sampled. R12 is still low by default: in a hand-read sample of 52 findings none of 5 R12 findings was real, and in a second sample of 12 R12 findings 3 were real (3 of the 16 decided findings in both samples, about 19 percent), because most anonymous inserts were public forms or event logs. The message still notes when INSERT was revoked from anon. See docs/VALIDATION.md.
+- R12 gets a second signal. It stays low by default, and is medium when a permissive SELECT or ALL policy for anon or public also covers the same table and INSERT is not revoked from anon. Reason: a flat low can hide an open insert on a table that visitors can read, and the two samples in docs/VALIDATION.md were too small to rule that case out (3 real of 16 decided). It was re-sampled on 5 Dec 2026 and fixed once; see the Fixed entry and docs/VALIDATION.md. R12 is still low by default: in a hand-read sample of 52 findings none of 5 R12 findings was real, and in a second sample of 12 R12 findings 3 were real (3 of the 16 decided findings in both samples, about 19 percent), because most anonymous inserts were public forms or event logs. The message still notes when INSERT was revoked from anon. See docs/VALIDATION.md.
 
 ### Added
 

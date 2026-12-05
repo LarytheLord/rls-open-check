@@ -532,6 +532,38 @@ describe("R12 more cases", () => {
       expect([c, only(r.findings, "R12").length]).toEqual([c, 0]);
     }
   });
+  it("skips a check that calls a function it cannot see into: unknown, defined elsewhere, or dropped", async () => {
+    for (const c of ["get_current_user_role() = 'admin'", "is_super_admin()", "user_has_business_access(body)"]) {
+      const r = await run1(T("body text", `create policy "p" on public.t for insert to anon with check (${c});`));
+      expect([c, only(r.findings, "R12").length]).toEqual([c, 0]);
+    }
+    const dropped = await analyzeSources([
+      { file: "a.sql", sql: `create function public.who() returns text language sql as $$ select 'a' $$;` + T("body text", `create policy "p" on public.t for insert to anon with check (public.who() = 'a' or who() = 'a');`) },
+      { file: "b.sql", sql: `drop function public.who();` },
+    ]);
+    expect(only(dropped.findings, "R12")).toEqual([]);
+  });
+  it("skips a check on current_user, session_user or user, and does not let them make a table count as readable", async () => {
+    for (const c of ["body = current_user", "body = session_user", "body = user", "body = current_role"]) {
+      const r = await run1(T("body text", `create policy "p" on public.t for insert to anon with check (${c});`));
+      expect([c, only(r.findings, "R12").length]).toEqual([c, 0]);
+    }
+    const ins = `create policy "i" on public.t for insert to anon with check (body is not null);`;
+    const r = await run1(T("body text", ins + `create policy "r" on public.t for select using (body = current_user);`));
+    expect(only(r.findings, "R12").map((f) => f.severity)).toEqual(["low"]);
+  });
+  it("still treats a plain builtin as blind to the caller, and current_timestamp too", async () => {
+    for (const c of ["length(body) < 500", "octet_length(body) < 500", "lower(body) = 'x'", "created_at < current_timestamp"]) {
+      const r = await run1(T("body text, created_at timestamptz", `create policy "p" on public.t for insert to anon with check (${c});`));
+      expect([c, only(r.findings, "R12").length]).toEqual([c, 1]);
+    }
+  });
+  it("does not count a read policy that calls an unknown function as readable, but does count a builtin", async () => {
+    const ins = `create policy "i" on public.t for insert to anon with check (body is not null);`;
+    const sev = async (read: string) => only((await run1(T("body text", ins + read))).findings, "R12").map((f) => f.severity);
+    expect(await sev(`create policy "r" on public.t for select to anon using (is_member(body));`)).toEqual(["low"]);
+    expect(await sev(`create policy "r" on public.t for select to anon using (length(body) > 0);`)).toEqual(["medium"]);
+  });
   it("follows ALTER POLICY changing the role to authenticated", async () => {
     const r = await analyzeSources([
       { file: "a.sql", sql: T("body text", `create policy "p" on public.t for insert to anon with check (body is not null);`) },

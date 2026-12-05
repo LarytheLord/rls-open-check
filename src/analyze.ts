@@ -237,9 +237,19 @@ function walk(node: unknown, fn: (n: Node) => void) {
 /**
  * R12 helper: true when a WITH CHECK clearly never looks at who the caller is.
  * It returns false (no finding) when it cannot tell: a subquery, a setting read,
- * a schema-qualified function, or a function defined in the scanned SQL.
+ * a schema-qualified function, any function other than a short list of pure builtins
+ * (a function defined in another folder, dropped later or added by an extension is opaque),
+ * or current_user, session_user and user.
  */
-function ignoresCaller(expr: Node | undefined, userFns: Set<string>): boolean {
+const PURE_BUILTINS = new Set([
+  "now", "lower", "upper", "length", "char_length", "btrim", "trim", "ltrim", "rtrim", "abs", "random", "cardinality",
+  "array_length", "to_char", "date_trunc", "gen_random_uuid", "uuid_generate_v4", "jsonb_typeof", "jsonb_array_length",
+  "substr", "substring", "position", "regexp_replace", "nullif", "greatest", "least", "octet_length", "replace", "left",
+  "right", "concat", "md5", "initcap", "split_part", "starts_with", "date_part", "clock_timestamp", "json_typeof",
+  "json_array_length", "bit_length", "reverse", "repeat", "lpad", "rpad", "translate", "ceil", "floor", "round",
+]);
+
+function ignoresCaller(expr: Node | undefined): boolean {
   if (!expr) return false;
   let sees = false;
   // auth.role() compared to 'anon' or 'public' names no caller; any other use is opaque.
@@ -260,8 +270,10 @@ function ignoresCaller(expr: Node | undefined, userFns: Set<string>): boolean {
       if (blindRole.has(n.FuncCall)) return;
       if (p[0] === "auth" && ["uid", "jwt", "email"].includes(p[1])) sees = true;
       else if (p.length > 1 && p[0] !== "pg_catalog") sees = true;
-      else if (p.length === 1 && (p[0] === "current_setting" || userFns.has(p[0]))) sees = true;
+      else if (p.length === 1 && !PURE_BUILTINS.has(p[0])) sees = true;
     }
+    // current_user, current_role, session_user and user are the database role, which a policy can use to name the caller.
+    if (n.SQLValueFunction && /(USER|ROLE)/.test(String(n.SQLValueFunction.op))) sees = true;
   });
   return !sees;
 }
@@ -764,7 +776,6 @@ class Analyzer {
 
     // R10, R11 and R12 look for policies that pass a check without tying a row to its owner.
     // They skip what R2 and R3 already report (conditions that are exactly true).
-    const userFns = new Set([...this.functions.values()].map((f) => f.name.toLowerCase()));
     // R12 second signal: tables that anon or public can also read. A form or log table is usually write-only,
     // so an open INSERT on a table that visitors can also read is more likely to put content in front of others.
     const anonReadable = new Set<string>();
@@ -772,7 +783,7 @@ class Analyzer {
       // Count a read policy only when its USING never looks at the caller (or is true) and is not false.
       // A policy such as USING (auth.uid() = user_id) has no TO clause but still shows anon nothing.
       const isFalse = !!p.qual?.A_Const?.boolval && p.qual.A_Const.boolval.boolval !== true; // the parser leaves boolval out for false
-      if (p.permissive && ["select", "all"].includes(p.cmd) && isAnonLike(p.roles) && p.qual && !isFalse && (isTrueConst(p.qual) || ignoresCaller(p.qual, userFns))) anonReadable.add(p.table);
+      if (p.permissive && ["select", "all"].includes(p.cmd) && isAnonLike(p.roles) && p.qual && !isFalse && (isTrueConst(p.qual) || ignoresCaller(p.qual))) anonReadable.add(p.table);
     }
     for (const p of this.policies.values()) {
       const t = this.tables.get(p.table);
@@ -821,7 +832,7 @@ class Analyzer {
 
       // The revoked note is only added when the policy is anon-only: a no-TO or TO public policy also covers other roles.
       const anonOnly = p.roles.includes("anon") && !p.roles.includes("public") && !p.roles.includes("authenticated");
-      if (p.cmd === "insert" && isAnonLike(p.roles) && p.withCheck && !isTrueConst(p.withCheck) && ignoresCaller(p.withCheck, userFns)) {
+      if (p.cmd === "insert" && isAnonLike(p.roles) && p.withCheck && !isTrueConst(p.withCheck) && ignoresCaller(p.withCheck)) {
         const insertRevoked = !!t?.anonInsertRevoked && anonOnly;
         // Any revoke of INSERT from anon keeps the severity low, even for a policy that also covers other roles.
         const readable = anonReadable.has(p.table) && !t?.anonInsertRevoked;
